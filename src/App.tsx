@@ -8,11 +8,26 @@ import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { CollectionPage } from './pages/CollectionPage';
 import { AccountingPage } from './pages/AccountingPage';
+import { AppointmentsPage } from './pages/AppointmentsPage';
+import { InventoryPage } from './pages/InventoryPage';
 import { AdminPage } from './pages/AdminPage';
 import { ActivityPage } from './pages/ActivityPage';
 import { PatientProfilePage } from './pages/PatientProfilePage';
 import { isEditableElement, matchGlobalShortcut } from './lib/shortcuts';
 import { store } from './lib/store';
+import { logActivity } from './lib/activity';
+import {
+  canManageBackups,
+  createAndStoreBackup,
+  downloadJsonText,
+  isDailyBackupDue,
+  loadBackupConfig,
+} from './lib/backup';
+import {
+  INVENTORY_CHANGED_EVENT,
+  evaluateLowStockAlerts,
+  loadLowStockConfig,
+} from './lib/lowStockAlerts';
 import { MODULES, type ModuleKey } from './modules';
 import { BRAND } from './config/brand';
 
@@ -41,6 +56,22 @@ function renderPage(
     return <AdminPage section={section} />;
   }
   if (page === 'accounting') return <AccountingPage />;
+  if (page === 'appointments') {
+    return (
+      <AppointmentsPage
+        autoOpenNewToken={newRecordReq?.page === 'appointments' ? newRecordReq.token : undefined}
+        focusSearchToken={focusSearchReq?.page === 'appointments' ? focusSearchReq.token : undefined}
+      />
+    );
+  }
+  if (page === 'inventory') {
+    return (
+      <InventoryPage
+        autoOpenNewToken={newRecordReq?.page === 'inventory' ? newRecordReq.token : undefined}
+        focusSearchToken={focusSearchReq?.page === 'inventory' ? focusSearchReq.token : undefined}
+      />
+    );
+  }
   if (page in MODULES) {
     return (
       <CollectionPage
@@ -60,6 +91,7 @@ export default function App() {
   const [patientId, setPatientId] = useState<string | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [lowStockCount, setLowStockCount] = useState(0);
   const [newRecordReq, setNewRecordReq] = useState<TokenTarget | null>(null);
   const [focusSearchReq, setFocusSearchReq] = useState<TokenTarget | null>(null);
 
@@ -114,6 +146,73 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [user]);
 
+  // Keep Pharmacy low-stock alert badge synced across all modules.
+  useEffect(() => {
+    if (!user) {
+      setLowStockCount(0);
+      return;
+    }
+    let active = true;
+    const refreshLowStock = async () => {
+      try {
+        const [rows, cfg] = await Promise.all([store.list('inventory'), loadLowStockConfig(store)]);
+        if (active) {
+          setLowStockCount(evaluateLowStockAlerts(rows, cfg).length);
+        }
+      } catch {
+        // Ignore transient read errors
+      }
+    };
+
+    void refreshLowStock();
+    const onChanged = () => void refreshLowStock();
+    window.addEventListener(INVENTORY_CHANGED_EVENT, onChanged);
+    return () => {
+      active = false;
+      window.removeEventListener(INVENTORY_CHANGED_EVENT, onChanged);
+    };
+  }, [user, page]);
+
+  // Automated daily database backup scheduler (owner-only).
+  useEffect(() => {
+    if (!canManageBackups(user?.role)) return;
+    let running = false;
+
+    const checkAndRunDailyBackup = async () => {
+      if (running) return;
+      running = true;
+      try {
+        const cfg = await loadBackupConfig(store);
+        if (!isDailyBackupDue(cfg)) return;
+        const { record, snapshot, jsonText } = await createAndStoreBackup({
+          store,
+          generatedBy: 'Automated daily schedule',
+          trigger: 'daily-auto',
+          retentionCount: cfg.retentionCount,
+        });
+        if (cfg.autoDownload) {
+          downloadJsonText(record.filename, jsonText);
+        }
+        await logActivity(
+          'System (Daily Backup)',
+          'Backed up',
+          'Database',
+          `${snapshot.summary.totalRecords} records (${record.filename})`,
+        );
+      } catch {
+        // Silent retry on next scheduled check
+      } finally {
+        running = false;
+      }
+    };
+
+    void checkAndRunDailyBackup();
+    const timer = window.setInterval(() => {
+      void checkAndRunDailyBackup();
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [user?.role]);
+
   if (loading) {
     return <div className="grid min-h-screen place-items-center text-gold">Loading {BRAND.company}…</div>;
   }
@@ -145,6 +244,7 @@ export default function App() {
         go={navigate}
         isOwner={isOwner}
         userName={user.displayName}
+        lowStockCount={lowStockCount}
         onOpenAssistant={() => setAssistantOpen((open) => !open)}
         onOpenShortcuts={() => setShowShortcuts(true)}
         onSignOut={() => {

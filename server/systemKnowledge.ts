@@ -19,6 +19,7 @@ export const PAGE_CONTEXT_LABELS: Record<string, string> = {
   'admin:staff-logins': 'Admin → Staff Logins',
   'admin:demo': 'Admin → Demo Logins',
   'admin:settings': 'Admin → Clinic Settings',
+  'admin:backups': 'Admin → Database Backups (Automated Daily JSON Snapshots)',
   'admin:activity': 'Admin → Activity Log (Audit Trail)',
 };
 
@@ -59,34 +60,41 @@ COMPLETE SYSTEM ARCHITECTURE & FEATURE SPECIFICATION
   - Real-time search bar filters by patient name, phone, or compact 8-character Record ID.
   - Sortable columns (including compact ID column) and admin-only **Export to CSV**.
 - **Full Patient Profile** (click any patient name):
+  - **Graphical Patient Dashboard (Recharts)**: Summarizes the patient's monthly **Visit History** (stacked bar chart across Appointments, Consultations, and Pharmacy Dispensing with \`6M\` / \`12M\` timeframe toggle), **Outstanding Balance** (interactive donut chart comparing settled vs. unpaid amounts with a one-click receipt shortcut), and **Recent Prescriptions** (medication frequency horizontal bar chart plus chronological Rx & dispensed medication list with direct Visit Summary links).
   - **Auto-Saving Patient Form**: Inline editing of demographics, allergies, and notes with debounced + periodic auto-save and a live saving/saved status indicator—clinicians never lose edits even if interrupted mid-visit.
-  - Complete linked clinical timeline: Appointments, Consultations, and Pharmacy Dispensing history for that patient.
+  - Complete linked clinical timeline: Appointments, Consultations, and Pharmacy Dispensing history for that patient, with one-click per-row Visit Summary and Receipt printing.
   - **Financial Summary & Print Receipt**: Automatically calculates total billed, total settled, and outstanding balance across appointments and dispensing, and includes a **Print Receipt** button that opens a clean, clinic-branded, printer-friendly receipt formatted with dedicated \`@media print\` CSS (hiding navigation and buttons automatically).
 
 4. RECEPTION: APPOINTMENTS (\`Alt+3\`)
+- **Interactive Calendar View & Drag-and-Drop Rescheduling**:
+  - Toggle seamlessly between **Calendar** view (**Week** hourly schedule 08:00–18:00 and **Month** full-grid overview) and sortable **List** view.
+  - Drag and drop any appointment card onto another day (Month view preserves the appointment time) or another day & hour slot (Week view updates both date and time) to reschedule instantaneously, with a one-click **Undo** confirmation toast and automatic Activity Log audit entry.
+  - Click any empty day or hourly slot to open the booking form prefilled with that exact date and time, or click any appointment card to inspect details, change workflow status, send a reminder, print a receipt, or reschedule directly.
+  - Includes quick status filters (\`All\`, \`Pending\`, \`Confirmed\`, \`Completed\`, \`Cancelled\`) and period navigation (\`Previous\`, \`Today\`, \`Next\`).
 - Fields: Patient (auto-suggested from registered patients), Doctor, Date & time, Reason, Status (Pending, Confirmed, Scheduled, Checked in, Completed, Cancelled, No show), Fee, and Payment status (Unpaid, Partly paid, Paid).
 - Supports real-time search by patient name, patient ID, record ID, doctor, reason, status, or payment status.
 - Includes **Notify** reminder action for eligible upcoming appointments, one-click **Receipt** printing per appointment, and admin-only **Export to CSV**.
 
 5. CLINICAL: CONSULTATIONS (\`Alt+4\`)
 - Fields: Patient, Doctor, Visit date, Vitals (Blood pressure e.g. 120/80, Temperature °C, Weight kg), Chief complaint, Diagnosis, Prescription, Follow-up date, and Notes.
+- **Print-Friendly Clinical Visit Summary**: Click **Summary** on any consultation (or inside a patient's profile timeline) to open a white-paper clinical visit summary sheet containing clinic letterhead, auto-linked patient demographics & allergy alert, vital signs, chief complaint, diagnosis, structured Rx prescription list, clinician signature block, and direct **Print Visit Summary** button with automatic Activity Log auditing.
 - Real-time search by patient name, ID, doctor, or diagnosis, plus admin-only **Export to CSV**.
 
 6. PHARMACY: DISPENSING (\`Alt+5\`) & INVENTORY (\`Alt+6\`)
 - **Dispensing**:
   - Tracks medicines handed to patients: Patient, Items dispensed, Amount, Payment method (Cash, Card, Mobile transfer), Payment status (Unpaid, Partly paid, Paid), and Date.
-  - One-click printable **Pharmacy Receipt** per sale and admin-only **Export to CSV**.
+  - One-click printable **Pharmacy Receipt / Invoice** (toggleable between **A4 Invoice** and **Compact Receipt (80mm)** layouts) per sale and admin-only **Export to CSV**.
 - **Inventory**:
   - Tracks Item name, Category (Medicine, Consumable, Lab supply, Equipment), Quantity on hand, Unit (tablets, pcs, ml), Reorder level, Unit price, and Expiry date.
-  - **Automatic Stock & Expiry Engine**: Dynamically computes live status badges:
-    - \`Expired\` (past expiry date)
-    - \`Expiring soon\` (within 90 days of expiry)
-    - \`Low stock\` (quantity on hand <= reorder level)
-    - \`In stock\`
+  - **Automated Low-Stock Notification System**:
+    - Evaluates every item against either its per-item reorder level (with configurable default fallback) or a clinic-wide global threshold configured directly in **Threshold settings**.
+    - Automatically flags items in the UI with a live numeric alert badge on the **Pharmacy** navigation menu, an urgent **Automated low-stock alert** banner (classified as \`Out of stock\`, \`Critical\`, or \`Low stock\` with exact deficit), highlighted table rows, a one-click **Filter low stock** toggle, per-item **Acknowledge** controls (that automatically re-alert if stock drops lower), instant toast notifications, and Activity Log audit entries.
+  - **Automatic Expiry & Stock Badges**: Dynamically computes \`Expired\`, \`Expiring soon\` (within 90 days), \`Low stock\`, and \`In stock\`.
   - Exports all inventory records including the computed Stock Status column to CSV.
 
 7. FINANCE: INCOME & EXPENSES LEDGER (\`Alt+7\`)
-- Period filter (All months, This month, or any historical month).
+- Period filter (All months, This month, or any historical month) plus one-click **Print Statement** to print a clean period income & expense statement with totals and itemized transactions.
+- Per-entry **Invoice** print button on every ledger record generating a printable **Clinic Income Invoice / Receipt** or **Expense Voucher** (A4 or Compact 80mm format).
 - Four live financial KPI cards: Income in period, Expenses in period, Net in period, and Net All Time (with total in/out hint).
 - Visual **6-Month Income vs. Expenses Bar Chart** for instant cash-flow visibility.
 - Categorized ledger supporting Income and Expense entries across Consultation fee, Pharmacy sales, Lab fee, Rent, Salaries, Utilities, Medical supplies, Equipment, and Other, with Cash / Card / Mobile transfer payment methods and admin-only **Export to CSV**.
@@ -103,6 +111,10 @@ COMPLETE SYSTEM ARCHITECTURE & FEATURE SPECIFICATION
   - Produces a ready-to-send client/staff invitation with one-click **Copy invitation** and **Email invitation** (\`mailto:\`) buttons.
   - Owners can reset passwords, disable/enable accounts instantly, or delete logins at any time.
 - **Clinic Settings**: Configures Clinic name, Address, Phone, Email, and Opening hours — automatically reflected on all printed receipts.
+- **Database Backups (Automated Daily JSON Snapshots)**:
+  - Owner-only backup utility under **Admin → Database backups** that automatically captures one full JSON snapshot of all 10 clinic collections each day after the owner's configured run time, with configurable snapshot retention (last 7, 14, or 30 snapshots) and an optional automatic browser download toggle.
+  - Supports one-click on-demand **Download JSON snapshot**, **Run daily backup now**, downloading any historical stored snapshot, and removing old snapshots—all logged to the Activity Log.
+  - Security hygiene built in: automatically redacts sensitive user password hashes, salts, and recovery code hashes from every exported JSON snapshot while preserving full clinical, operational, financial, and audit data.
 - **Activity Log (Compliance Audit Trail)**:
   - Records every create, edit, delete, appointment reminder notification, and CSV export with timestamp, user name, action, module, and details (newest first).
   - Real-time search across user, action, module, details, or record ID.

@@ -121,7 +121,7 @@ export function ActivityPage() {
       </Card>
 
       {toast && (
-        <div role="status" className="fixed bottom-5 right-5 z-50 rounded-lg border border-gold/50 bg-forest px-4 py-3 text-sm text-gold shadow-lg">
+        <div role="status" className="fixed bottom-5 left-5 z-50 rounded-lg border border-gold/50 bg-forest px-4 py-3 text-sm text-gold shadow-lg">
           {toast}
         </div>
       )}

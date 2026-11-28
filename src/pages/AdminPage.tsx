@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Check, Copy, KeyRound, Power, RefreshCw, Trash2 } from 'lucide-react';
 import { CollectionPage } from './CollectionPage';
+import { BackupPage } from './BackupPage';
 import { MODULES } from '../modules';
 import { store } from '../lib/store';
 import { useCollection } from '../lib/useCollection';
@@ -15,6 +16,7 @@ export function AdminPage({ section }: { section: string }) {
   if (section === 'demo') return <LoginAccessPage kind="demo" />;
   if (section === 'staff-logins') return <LoginAccessPage kind="staff" />;
   if (section === 'settings') return <SettingsPage />;
+  if (section === 'backups') return <BackupPage />;
   if (section === 'account') return <AccountPage />;
   return <CollectionPage mod={MODULES.staff} />;
 }

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { store } from './store';
+import { clearLocalData, store } from './store';
 import { hashPassword, randomSalt, randomToken } from './crypto';
 import { seedSampleData } from './seed';
 import type { UserRecord } from './types';
@@ -19,6 +19,7 @@ interface AuthContextValue {
   resetWithRecoveryCode: (username: string, code: string, newPassword: string) => Promise<void>;
   signOut: () => void;
   refreshUser: () => Promise<void>;
+  resetLocalDevice: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -155,9 +156,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   };
 
+  const resetLocalDevice = async () => {
+    clearSession();
+    clearLocalData();
+    setUser(null);
+    await seedSampleData();
+    const users = await loadUsers();
+    setOwnerExists(users.some((u) => u.role === 'owner'));
+  };
+
   return (
     <AuthContext.Provider
-      value={{ user, ownerExists, loading, signIn, setupOwner, enterAfterSetup, resetWithRecoveryCode, signOut, refreshUser }}
+      value={{
+        user,
+        ownerExists,
+        loading,
+        signIn,
+        setupOwner,
+        enterAfterSetup,
+        resetWithRecoveryCode,
+        signOut,
+        refreshUser,
+        resetLocalDevice,
+      }}
     >
       {children}
     </AuthContext.Provider>

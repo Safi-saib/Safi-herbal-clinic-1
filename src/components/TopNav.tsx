@@ -45,6 +45,7 @@ export const NAV: NavGroup[] = [
       { page: 'admin:staff-logins', label: 'Staff logins' },
       { page: 'admin:demo', label: 'Demo logins' },
       { page: 'admin:settings', label: 'Clinic settings' },
+      { page: 'admin:backups', label: 'Database backups' },
       { page: 'admin:activity', label: 'Activity log' },
     ],
   },
@@ -55,12 +56,22 @@ interface TopNavProps {
   go: (page: string) => void;
   isOwner: boolean;
   userName: string;
+  lowStockCount?: number;
   onSignOut: () => void;
   onOpenShortcuts?: () => void;
   onOpenAssistant?: () => void;
 }
 
-export function TopNav({ page, go, isOwner, userName, onSignOut, onOpenShortcuts, onOpenAssistant }: TopNavProps) {
+export function TopNav({
+  page,
+  go,
+  isOwner,
+  userName,
+  lowStockCount = 0,
+  onSignOut,
+  onOpenShortcuts,
+  onOpenAssistant,
+}: TopNavProps) {
   const [openId, setOpenId] = useState<string | null>(null);
   const ref = useRef<HTMLElement>(null);
 
@@ -102,10 +113,20 @@ export function TopNav({ page, go, isOwner, userName, onSignOut, onOpenShortcuts
               );
             }
             const isOpen = openId === g.id;
+            const showPharmacyBadge = g.id === 'pharmacy' && lowStockCount > 0;
             return (
               <div key={g.id} className="relative">
                 <button className={base} onClick={() => setOpenId(isOpen ? null : g.id)} aria-expanded={isOpen}>
                   {g.label}
+                  {showPharmacyBadge && (
+                    <span
+                      aria-label={`${lowStockCount} low-stock alerts`}
+                      title={`${lowStockCount} low-stock ${lowStockCount === 1 ? 'item' : 'items'}`}
+                      className="ml-0.5 inline-flex min-w-5 items-center justify-center rounded-full border border-danger/60 bg-danger/20 px-1.5 text-[11px] font-semibold leading-4 text-danger"
+                    >
+                      {lowStockCount}
+                    </span>
+                  )}
                   <ChevronDown size={14} className={`transition ${isOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {isOpen && (
@@ -114,11 +135,16 @@ export function TopNav({ page, go, isOwner, userName, onSignOut, onOpenShortcuts
                       <button
                         key={i.page}
                         onClick={() => choose(i.page)}
-                        className={`block w-full px-4 py-2.5 text-left text-sm transition ${
+                        className={`flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-sm transition ${
                           page === i.page ? 'bg-gold/15 text-gold' : 'text-cream/85 hover:bg-gold/10 hover:text-gold'
                         }`}
                       >
-                        {i.label}
+                        <span>{i.label}</span>
+                        {i.page === 'inventory' && lowStockCount > 0 && (
+                          <span className="rounded-full border border-danger/60 bg-danger/20 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-danger">
+                            {lowStockCount} low
+                          </span>
+                        )}
                       </button>
                     ))}
                   </div>

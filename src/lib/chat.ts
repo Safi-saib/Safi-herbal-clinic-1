@@ -57,6 +57,7 @@ export const PAGE_DISPLAY_NAMES: Record<string, string> = {
   'admin:staff-logins': 'Staff Logins',
   'admin:demo': 'Demo Logins',
   'admin:settings': 'Clinic Settings',
+  'admin:backups': 'Database Backups',
   'admin:activity': 'Activity Log',
 };
 

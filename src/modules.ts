@@ -25,9 +25,11 @@ export interface ModuleDef {
   columns: ColDef[];
   searchKeys: string[];
   decorate?: (row: Row) => Row;
-  // If set, each row gets a Receipt button that prints the row using this amount field.
+  // If set, each row gets a Receipt/Invoice button that prints the row using this amount field.
   receiptAmountKey?: string;
   receiptTitle?: string;
+  // If true, each row gets a Visit Summary button that prints a clinical summary sheet.
+  printableSummary?: boolean;
 }
 
 const GENDERS = ['Female', 'Male', 'Other'];
@@ -94,10 +96,11 @@ export const MODULES = {
   },
   consultations: {
     title: 'Consultations',
-    subtitle: 'Record complaints, vitals, diagnoses and prescriptions from each visit.',
+    subtitle: 'Record complaints, vitals, diagnoses, prescriptions, and print visit summaries.',
     singular: 'consultation',
     collection: 'consultations',
     searchKeys: ['patientName', 'doctor', 'diagnosis'],
+    printableSummary: true,
     fields: [
       { key: 'patientName', label: 'Patient', type: 'patient', required: true },
       { key: 'doctor', label: 'Doctor' },
@@ -180,10 +183,12 @@ export const MODULES = {
   },
   accounting: {
     title: 'Income & expenses',
-    subtitle: 'Simple clinic ledger: money in, money out, and net for each month.',
+    subtitle: 'Clinic billing ledger: print invoices, receipts, and monthly financial statements.',
     singular: 'entry',
     collection: 'accounting',
     searchKeys: ['description', 'category', 'type'],
+    receiptAmountKey: 'amount',
+    receiptTitle: 'Clinic invoice',
     fields: [
       { key: 'type', label: 'Type', type: 'select', options: ACC_TYPE, required: true },
       { key: 'category', label: 'Category', type: 'select', options: ACC_CATEGORY },

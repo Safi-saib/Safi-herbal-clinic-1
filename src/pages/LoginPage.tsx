@@ -1,15 +1,15 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Check, Copy, KeyRound, ShieldCheck } from 'lucide-react';
-import { useAuth, makeRecoveryCode } from '../lib/auth';
+import { AlertTriangle, Check, Copy, KeyRound, ShieldCheck } from 'lucide-react';
+import { useAuth } from '../lib/auth';
 import { BRAND } from '../config/brand';
-import { clearLocalData } from '../lib/store';
-import { Button, inputCls } from '../components/ui';
+import { store } from '../lib/store';
+import { Button, Modal, inputCls } from '../components/ui';
 import type { UserRecord } from '../lib/types';
 
 type Mode = 'signin' | 'recovery';
 
 export function LoginPage() {
-  const { ownerExists, signIn, setupOwner, enterAfterSetup, resetWithRecoveryCode } = useAuth();
+  const { ownerExists, signIn, setupOwner, enterAfterSetup, resetWithRecoveryCode, resetLocalDevice } = useAuth();
   const [mode, setMode] = useState<Mode>('signin');
   const [tab, setTab] = useState<'staff' | 'demo'>('staff');
   const [pending, setPending] = useState<{ row: UserRecord; recoveryCode: string } | null>(null);
@@ -22,6 +22,7 @@ export function LoginPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
 
   const run = async (fn: () => Promise<void>) => {
     setError(null);
@@ -58,6 +59,27 @@ export function LoginPage() {
       setConfirm('');
       setCode('');
       setNotice('Password reset. Sign in with your new password.');
+    });
+  };
+
+  const handleResetDevice = () => {
+    run(async () => {
+      await resetLocalDevice();
+      setConfirmReset(false);
+      setMode('signin');
+      setTab('staff');
+      setPending(null);
+      setName('');
+      setUsername('');
+      setPassword('');
+      setConfirm('');
+      setCode('');
+      setCopied(false);
+      setNotice(
+        store.mode === 'local'
+          ? 'Device data cleared. Create a new admin account below.'
+          : 'Local browser session cleared. Shared cloud records remain intact.',
+      );
     });
   };
 
@@ -105,7 +127,7 @@ export function LoginPage() {
               await navigator.clipboard.writeText(pending.recoveryCode);
               setCopied(true);
             } catch {
-              window.prompt('Copy your recovery code:', pending.recoveryCode);
+              setCopied(false);
             }
           }}
           className="mt-3 inline-flex items-center gap-1 text-sm text-muted hover:text-gold"
@@ -133,6 +155,7 @@ export function LoginPage() {
           <Field label="Username" value={username} onChange={setUsername} />
           <Field label="Password (8+ characters)" value={password} onChange={setPassword} type="password" />
           <Field label="Confirm password" value={confirm} onChange={setConfirm} type="password" />
+          {notice && <p className="text-sm text-ok">{notice}</p>}
           {error && <p className="text-sm text-danger">{error}</p>}
           <Button type="submit" disabled={busy} className="w-full">
             {busy ? 'Creating…' : 'Create admin account'}
@@ -218,15 +241,41 @@ export function LoginPage() {
       <button
         type="button"
         onClick={() => {
-          if (window.confirm('Delete all accounts and data saved in this browser? This cannot be undone.')) {
-            clearLocalData();
-            window.location.reload();
-          }
+          setError(null);
+          setConfirmReset(true);
         }}
         className="mt-2 w-full text-xs text-muted hover:text-danger"
       >
         Start over on this device
       </button>
+      {confirmReset && (
+        <Modal
+          title="Start over on this device?"
+          onClose={() => {
+            if (!busy) setConfirmReset(false);
+          }}
+        >
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 rounded-xl border border-danger/40 bg-danger/10 p-3.5 text-sm text-cream">
+              <AlertTriangle size={18} className="mt-0.5 shrink-0 text-danger" />
+              <p>
+                {store.mode === 'local'
+                  ? 'This will permanently delete all accounts, patients, appointments, inventory, financial records, and settings saved in this browser, and return to first-time admin setup. This cannot be undone.'
+                  : 'This app is connected to a shared cloud database. Starting over clears only data and sessions saved in this browser; shared database records will remain intact.'}
+              </p>
+            </div>
+            {error && <p className="text-sm text-danger">{error}</p>}
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => setConfirmReset(false)}>
+                Cancel
+              </Button>
+              <Button type="button" variant="danger" disabled={busy} onClick={handleResetDevice}>
+                {busy ? 'Erasing…' : 'Erase & start over'}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>,
   );
 }

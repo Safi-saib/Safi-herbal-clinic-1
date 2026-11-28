@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ArrowLeft, Check, Loader2, Printer } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Check, FileText, Loader2, Printer, Receipt } from 'lucide-react';
 import { useCollection } from '../lib/useCollection';
 import { useAuth } from '../lib/auth';
 import { store } from '../lib/store';
@@ -15,13 +15,26 @@ import {
   type PatientFormValues,
 } from '../lib/patientAutoSave';
 import type { Row } from '../lib/types';
-import { MODULES, type ColDef, type FieldDef } from '../modules';
-import { PatientReceiptModal } from '../components/Receipt';
+import { MODULES, type ColDef, type FieldDef, type ModuleDef } from '../modules';
+import { ConsultationSummaryModal, PatientReceiptModal, ReceiptModal } from '../components/Receipt';
+import { PatientDashboardWidget } from '../components/PatientDashboardWidget';
 import { Button, Card, PageHeader, Stat, formatCell, inputCls } from '../components/ui';
 
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 
-function History({ title, rows, columns }: { title: string; rows: Row[]; columns: ColDef[] }) {
+function History({
+  title,
+  rows,
+  columns,
+  actionLabel,
+  onAction,
+}: {
+  title: string;
+  rows: Row[];
+  columns: ColDef[];
+  actionLabel?: 'Summary' | 'Receipt';
+  onAction?: (row: Row) => void;
+}) {
   return (
     <Card className="mb-6 overflow-hidden">
       <div className="border-b border-line px-4 py-3 text-sm font-semibold text-gold">
@@ -42,6 +55,18 @@ function History({ title, rows, columns }: { title: string; rows: Row[]; columns
                     {formatCell(r[c.key], c.format)}
                   </td>
                 ))}
+                {onAction && actionLabel && (
+                  <td className="whitespace-nowrap px-4 py-2.5 text-right align-top">
+                    <button
+                      type="button"
+                      onClick={() => onAction(r)}
+                      className="inline-flex items-center gap-1 text-xs text-muted transition hover:text-gold"
+                    >
+                      {actionLabel === 'Summary' ? <FileText size={13} /> : <Receipt size={13} />}
+                      {actionLabel}
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -105,6 +130,8 @@ export function PatientProfilePage({ patientId, back }: { patientId: string; bac
   const cons = useCollection('consultations');
   const disp = useCollection('dispensing');
   const [showReceipt, setShowReceipt] = useState(false);
+  const [summaryConsult, setSummaryConsult] = useState<Row | null>(null);
+  const [rowReceipt, setRowReceipt] = useState<{ mod: ModuleDef; row: Row } | null>(null);
 
   const patient = patients.rows.find((p) => p.id === patientId);
   const fields = MODULES.patients.fields;
@@ -300,6 +327,15 @@ export function PatientProfilePage({ patientId, back }: { patientId: string; bac
         />
       </div>
 
+      <PatientDashboardWidget
+        visits={visits}
+        consults={consults}
+        sales={sales}
+        summary={summary}
+        onOpenReceipt={() => setShowReceipt(true)}
+        onOpenConsultation={(row) => setSummaryConsult(row)}
+      />
+
       <Card className="mb-6 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3">
           <h2 className="text-sm font-semibold text-gold">Patient details</h2>
@@ -347,11 +383,43 @@ export function PatientProfilePage({ patientId, back }: { patientId: string; bac
         </form>
       </Card>
 
-      <History title="Appointments" rows={visits} columns={MODULES.appointments.columns} />
-      <History title="Consultations" rows={consults} columns={MODULES.consultations.columns} />
-      <History title="Dispensing" rows={sales} columns={MODULES.dispensing.columns} />
+      <History
+        title="Appointments"
+        rows={visits}
+        columns={MODULES.appointments.columns}
+        actionLabel="Receipt"
+        onAction={(row) => setRowReceipt({ mod: MODULES.appointments, row })}
+      />
+      <History
+        title="Consultations"
+        rows={consults}
+        columns={MODULES.consultations.columns}
+        actionLabel="Summary"
+        onAction={(row) => setSummaryConsult(row)}
+      />
+      <History
+        title="Dispensing"
+        rows={sales}
+        columns={MODULES.dispensing.columns}
+        actionLabel="Receipt"
+        onAction={(row) => setRowReceipt({ mod: MODULES.dispensing, row })}
+      />
 
       {showReceipt && <PatientReceiptModal summary={summary} patient={livePatient} onClose={() => setShowReceipt(false)} />}
+      {summaryConsult && (
+        <ConsultationSummaryModal
+          consultation={summaryConsult}
+          patient={livePatient}
+          onClose={() => setSummaryConsult(null)}
+        />
+      )}
+      {rowReceipt && (
+        <ReceiptModal
+          mod={rowReceipt.mod}
+          row={rowReceipt.row}
+          onClose={() => setRowReceipt(null)}
+        />
+      )}
     </div>
   );
 }

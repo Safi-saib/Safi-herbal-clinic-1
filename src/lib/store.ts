@@ -25,15 +25,24 @@ const newestFirst = (rows: Row[]) => rows.sort((a, b) => (a.createdAt < b.create
 const PREFIX = 'systech2:';
 const memory = new Map<string, Row[]>();
 
-// Removes all saved data for this system in this browser (not the shared database).
-export function clearLocalData() {
+function clearStorageByPrefix(storage: Storage | undefined, prefix: string) {
+  if (!storage) return;
   try {
-    Object.keys(localStorage)
-      .filter((k) => k.startsWith('systech'))
-      .forEach((k) => localStorage.removeItem(k));
+    const keys: string[] = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (key && key.startsWith(prefix)) keys.push(key);
+    }
+    keys.forEach((key) => storage.removeItem(key));
   } catch {
     /* storage blocked */
   }
+}
+
+// Removes all saved data and session state for this system in this browser (not the shared database).
+export function clearLocalData() {
+  clearStorageByPrefix(typeof localStorage !== 'undefined' ? localStorage : undefined, 'systech');
+  clearStorageByPrefix(typeof sessionStorage !== 'undefined' ? sessionStorage : undefined, 'systech');
   memory.clear();
 }
 
@@ -127,7 +136,8 @@ class SupabaseStore implements Store {
   }
 }
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
+const url = env?.VITE_SUPABASE_URL;
+const anonKey = env?.VITE_SUPABASE_ANON_KEY;
 
 export const store: Store = url && anonKey ? new SupabaseStore(createClient(url, anonKey)) : new LocalStore();

@@ -20,6 +20,12 @@ import {
   hasBeenNotified,
   isReminderEligible,
 } from '../lib/appointmentReminder';
+import {
+  DEFAULT_LOW_STOCK_CONFIG,
+  evaluateLowStockAlerts,
+  loadLowStockConfig,
+  type LowStockConfig,
+} from '../lib/lowStockAlerts';
 import type { Row } from '../lib/types';
 import { useAuth } from '../lib/auth';
 
@@ -43,6 +49,19 @@ export function OverviewPage({ onOpenActivity }: { onOpenActivity?: () => void }
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [stockConfig, setStockConfig] = useState<LowStockConfig>(DEFAULT_LOW_STOCK_CONFIG);
+
+  useEffect(() => {
+    let alive = true;
+    loadLowStockConfig(store)
+      .then((cfg) => {
+        if (alive) setStockConfig(cfg);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -54,7 +73,7 @@ export function OverviewPage({ onOpenActivity }: { onOpenActivity?: () => void }
   const month = todayStr.slice(0, 7);
   const todayStats = summarizeTodayAppointments(appts, todayStr);
   const upcoming = getUpcomingAppointments(appts, todayStr, 6);
-  const lowStock = inventory.filter((i) => Number(i.quantity) <= Number(i.reorderLevel));
+  const lowStockAlerts = evaluateLowStockAlerts(inventory, stockConfig);
   const monthRows = accounting.filter((a) => String(a.date).startsWith(month));
   const net = sumOf(monthRows, 'Income') - sumOf(monthRows, 'Expense');
 
@@ -110,7 +129,7 @@ export function OverviewPage({ onOpenActivity }: { onOpenActivity?: () => void }
           value={todayStats.total}
           hint={`${todayStats.confirmed} confirmed · ${todayStats.completed} completed`}
         />
-        <Stat label="Low-stock items" value={lowStock.length} hint={lowStock.length ? 'Reorder soon' : 'All stock above reorder level'} />
+        <Stat label="Low-stock items" value={lowStockAlerts.length} hint={lowStockAlerts.length ? 'Reorder soon' : 'All stock above threshold'} />
         <Stat label="Net this month" value={money(net)} hint="Income minus expenses" />
       </div>
 
@@ -221,18 +240,26 @@ export function OverviewPage({ onOpenActivity }: { onOpenActivity?: () => void }
         </Card>
 
         <Card className="overflow-hidden">
-          <div className="border-b border-line px-4 py-3">
+          <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
             <h2 className="font-semibold text-gold">Stock to reorder</h2>
+            {lowStockAlerts.length > 0 && (
+              <span className="rounded-full border border-danger/50 bg-danger/15 px-2 py-0.5 text-[11px] font-medium text-danger">
+                {lowStockAlerts.length} flagged
+              </span>
+            )}
           </div>
-          {lowStock.length === 0 ? (
-            <EmptyState text="Nothing is below its reorder level." />
+          {lowStockAlerts.length === 0 ? (
+            <EmptyState text="Nothing is below its low-stock threshold." />
           ) : (
             <ul className="divide-y divide-line/60">
-              {lowStock.map((i) => (
-                <li key={i.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
-                  <span className="text-cream">{String(i.name)}</span>
+              {lowStockAlerts.map((alert) => (
+                <li key={alert.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+                  <span className="text-cream">{alert.name}</span>
                   <span className="text-muted">
-                    {String(i.quantity)} left · reorder at {String(i.reorderLevel)}
+                    <strong className={alert.severity === 'low' ? 'text-gold' : 'text-danger'}>
+                      {alert.quantity}
+                    </strong>{' '}
+                    left · threshold {alert.threshold}
                   </span>
                 </li>
               ))}
@@ -249,7 +276,7 @@ export function OverviewPage({ onOpenActivity }: { onOpenActivity?: () => void }
       />
 
       {toast && (
-        <div role="status" className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-lg border border-gold/50 bg-forest px-4 py-3 text-sm text-gold shadow-lg">
+        <div role="status" className="fixed bottom-5 left-5 z-50 flex items-center gap-2 rounded-lg border border-gold/50 bg-forest px-4 py-3 text-sm text-gold shadow-lg">
           <BellRing size={16} aria-hidden="true" />
           <span>{toast}</span>
         </div>

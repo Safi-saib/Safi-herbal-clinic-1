@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, Bell, BellRing, Download, Pencil, Plus, Receipt, Search, Trash2, UserRound, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Bell, BellRing, Download, FileText, Pencil, Plus, Receipt, Search, Trash2, UserRound, X } from 'lucide-react';
 import { store } from '../lib/store';
 import { useCollection } from '../lib/useCollection';
 import { useAuth } from '../lib/auth';
@@ -11,7 +11,7 @@ import { buildReminderMessage, getPatientPhone, hasBeenNotified, isReminderEligi
 import { dateTime, nowLocal, today } from '../lib/format';
 import type { Row } from '../lib/types';
 import type { FieldDef, ModuleDef } from '../modules';
-import { ReceiptModal } from '../components/Receipt';
+import { ConsultationSummaryModal, ReceiptModal } from '../components/Receipt';
 import { Button, Card, EmptyState, Modal, PageHeader, formatCell, inputCls } from '../components/ui';
 
 function Field({ def, value, names, onChange }: { def: FieldDef; value: string; names: string[]; onChange: (v: string) => void }) {
@@ -75,6 +75,8 @@ export function CollectionPage({
   mod,
   header,
   rowFilter,
+  rowClassName,
+  onDataChanged,
   onOpenPatient,
   autoOpenNewToken,
   focusSearchToken,
@@ -82,6 +84,8 @@ export function CollectionPage({
   mod: ModuleDef;
   header?: ReactNode;
   rowFilter?: (row: Row) => boolean;
+  rowClassName?: (row: Row) => string;
+  onDataChanged?: () => void;
   onOpenPatient?: (row: Row) => void;
   autoOpenNewToken?: number;
   focusSearchToken?: number;
@@ -96,6 +100,7 @@ export function CollectionPage({
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [receiptRow, setReceiptRow] = useState<Row | null>(null);
+  const [summaryRow, setSummaryRow] = useState<Row | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const handledNewTokenRef = useRef(0);
@@ -209,6 +214,7 @@ export function CollectionPage({
       }
       setEditing(null);
       await reload();
+      onDataChanged?.();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Could not save.');
     } finally {
@@ -229,6 +235,7 @@ export function CollectionPage({
       );
       setToast(`${mod.singular[0].toUpperCase()}${mod.singular.slice(1)} deleted.`);
       await reload();
+      onDataChanged?.();
     } catch (err) {
       window.alert(err instanceof Error ? err.message : 'Could not delete.');
     }
@@ -389,7 +396,7 @@ export function CollectionPage({
                 </tr>
               )}
               {sorted.map((row) => (
-                <tr key={row.id} className="border-b border-line/60 hover:bg-gold/5">
+                <tr key={row.id} className={`border-b border-line/60 hover:bg-gold/5 ${rowClassName?.(row) ?? ''}`}>
                   <td className="whitespace-nowrap px-4 py-3 align-top font-mono text-xs text-muted" title={row.id}>
                     {formatShortId(row.id)}
                   </td>
@@ -434,9 +441,22 @@ export function CollectionPage({
                         <UserRound size={14} /> Profile
                       </button>
                     )}
+                    {mod.printableSummary && (
+                      <button
+                        type="button"
+                        onClick={() => setSummaryRow(row)}
+                        className="mr-3 inline-flex items-center gap-1 text-muted hover:text-gold"
+                      >
+                        <FileText size={14} /> Summary
+                      </button>
+                    )}
                     {mod.receiptAmountKey && (
-                      <button onClick={() => setReceiptRow(row)} className="mr-3 inline-flex items-center gap-1 text-muted hover:text-gold">
-                        <Receipt size={14} /> Receipt
+                      <button
+                        type="button"
+                        onClick={() => setReceiptRow(row)}
+                        className="mr-3 inline-flex items-center gap-1 text-muted hover:text-gold"
+                      >
+                        <Receipt size={14} /> {mod.collection === 'accounting' ? 'Invoice' : 'Receipt'}
                       </button>
                     )}
                     <button onClick={() => openEdit(row)} className="mr-3 inline-flex items-center gap-1 text-muted hover:text-gold">
@@ -477,9 +497,10 @@ export function CollectionPage({
       )}
 
       {receiptRow && <ReceiptModal mod={mod} row={receiptRow} onClose={() => setReceiptRow(null)} />}
+      {summaryRow && <ConsultationSummaryModal consultation={summaryRow} onClose={() => setSummaryRow(null)} />}
 
       {toast && (
-        <div role="status" className="fixed bottom-5 right-5 z-50 rounded-lg border border-gold/50 bg-forest px-4 py-3 text-sm text-gold shadow-lg">
+        <div role="status" className="fixed bottom-5 left-5 z-50 rounded-lg border border-gold/50 bg-forest px-4 py-3 text-sm text-gold shadow-lg">
           {toast}
         </div>
       )}
