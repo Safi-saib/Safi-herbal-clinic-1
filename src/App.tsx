@@ -3,6 +3,7 @@ import { useAuth } from './lib/auth';
 import type { Row } from './lib/types';
 import { TopNav } from './components/TopNav';
 import { ShortcutsModal } from './components/ShortcutsModal';
+import { ProductAssistant } from './components/ProductAssistant';
 import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { CollectionPage } from './pages/CollectionPage';
@@ -11,6 +12,7 @@ import { AdminPage } from './pages/AdminPage';
 import { ActivityPage } from './pages/ActivityPage';
 import { PatientProfilePage } from './pages/PatientProfilePage';
 import { isEditableElement, matchGlobalShortcut } from './lib/shortcuts';
+import { store } from './lib/store';
 import { MODULES, type ModuleKey } from './modules';
 import { BRAND } from './config/brand';
 
@@ -57,6 +59,7 @@ export default function App() {
   const [page, setPage] = useState('overview');
   const [patientId, setPatientId] = useState<string | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [newRecordReq, setNewRecordReq] = useState<TokenTarget | null>(null);
   const [focusSearchReq, setFocusSearchReq] = useState<TokenTarget | null>(null);
 
@@ -114,7 +117,18 @@ export default function App() {
   if (loading) {
     return <div className="grid min-h-screen place-items-center text-gold">Loading {BRAND.company}…</div>;
   }
-  if (!user) return <LoginPage />;
+  if (!user) {
+    return (
+      <>
+        <LoginPage />
+        <ProductAssistant
+          open={assistantOpen}
+          onOpenChange={setAssistantOpen}
+          context={{ currentPage: 'login', storageMode: store.mode }}
+        />
+      </>
+    );
+  }
 
   const isOwner = user.role === 'owner';
   const openPatient = (row: Row) => {
@@ -131,6 +145,7 @@ export default function App() {
         go={navigate}
         isOwner={isOwner}
         userName={user.displayName}
+        onOpenAssistant={() => setAssistantOpen((open) => !open)}
         onOpenShortcuts={() => setShowShortcuts(true)}
         onSignOut={() => {
           setShowShortcuts(false);
@@ -150,6 +165,11 @@ export default function App() {
         </button>
       </footer>
       {showShortcuts && <ShortcutsModal onClose={() => setShowShortcuts(false)} />}
+      <ProductAssistant
+        open={assistantOpen}
+        onOpenChange={setAssistantOpen}
+        context={{ currentPage: page, userRole: user.role, storageMode: store.mode }}
+      />
     </div>
   );
 }

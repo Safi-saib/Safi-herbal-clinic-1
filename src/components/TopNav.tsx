@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Keyboard, LogOut } from 'lucide-react';
+import { ChevronDown, Keyboard, LogOut, MessageSquareText } from 'lucide-react';
 import { BRAND } from '../config/brand';
 
 interface NavItem {
@@ -57,9 +57,10 @@ interface TopNavProps {
   userName: string;
   onSignOut: () => void;
   onOpenShortcuts?: () => void;
+  onOpenAssistant?: () => void;
 }
 
-export function TopNav({ page, go, isOwner, userName, onSignOut, onOpenShortcuts }: TopNavProps) {
+export function TopNav({ page, go, isOwner, userName, onSignOut, onOpenShortcuts, onOpenAssistant }: TopNavProps) {
   const [openId, setOpenId] = useState<string | null>(null);
   const ref = useRef<HTMLElement>(null);
 
@@ -132,6 +133,18 @@ export function TopNav({ page, go, isOwner, userName, onSignOut, onOpenShortcuts
             <span className="block text-cream">{userName}</span>
             <span className="block text-muted">{isOwner ? 'Owner' : 'Demo / staff'}</span>
           </span>
+          {onOpenAssistant && (
+            <button
+              type="button"
+              onClick={onOpenAssistant}
+              title="Ask Product Specialist"
+              aria-label="Ask Product Specialist"
+              className="inline-flex items-center gap-1.5 rounded-md border border-gold/45 bg-gold/10 px-2.5 py-2 text-sm text-gold transition hover:border-gold hover:bg-gold/20"
+            >
+              <MessageSquareText size={14} />
+              <span className="hidden text-xs font-medium lg:inline">Product Guide</span>
+            </button>
+          )}
           {onOpenShortcuts && (
             <button
               type="button"

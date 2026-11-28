@@ -1,0 +1,8 @@
+{
+  "name": "Systech Clinic Management",
+  "description": "All-in-one clinic management system with patients, appointments, consultations, pharmacy dispensing, inventory alerts, accounting, admin audit trails, and an AI product specialist.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
