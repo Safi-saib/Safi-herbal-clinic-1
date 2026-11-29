@@ -1,9 +1,10 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { supabase } from './supabaseClient';
 import type { Row } from './types';
 
 // One storage interface for every module. Local mode keeps data in this browser
 // (falling back to memory if the browser blocks storage); Supabase mode keeps it
-// in the clinic_records table (see supabase/schema.sql).
+// in the clinic_records table scoped by clinic_id (see supabase/schema.sql).
 export interface Store {
   mode: 'local' | 'supabase';
   list(collection: string): Promise<Row[]>;
@@ -20,10 +21,19 @@ const newId = () =>
 
 const newestFirst = (rows: Row[]) => rows.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
 
-// Storage keys are versioned. Accounts saved by earlier builds live under the old
-// prefix and are ignored, so every browser starts with the first-time admin setup.
-const PREFIX = 'systech2:';
+// Storage keys are versioned. Earlier prototype data lives under old prefixes and is
+// ignored, so every client delivery starts completely clean on first-time admin setup.
+const PREFIX = 'systech3:';
 const memory = new Map<string, Row[]>();
+let activeClinicId: string | null = null;
+
+export function setActiveClinicId(clinicId: string | null) {
+  activeClinicId = clinicId ? clinicId.trim() : null;
+}
+
+export function getActiveClinicId(): string | null {
+  return activeClinicId;
+}
 
 function clearStorageByPrefix(storage: Storage | undefined, prefix: string) {
   if (!storage) return;
@@ -39,11 +49,18 @@ function clearStorageByPrefix(storage: Storage | undefined, prefix: string) {
   }
 }
 
-// Removes all saved data and session state for this system in this browser (not the shared database).
+// Removes all saved data, IndexedDB offline cache, and session state in this browser (not the shared database).
 export function clearLocalData() {
   clearStorageByPrefix(typeof localStorage !== 'undefined' ? localStorage : undefined, 'systech');
   clearStorageByPrefix(typeof sessionStorage !== 'undefined' ? sessionStorage : undefined, 'systech');
   memory.clear();
+  try {
+    if (typeof indexedDB !== 'undefined' && typeof indexedDB.deleteDatabase === 'function') {
+      indexedDB.deleteDatabase('SystechClinicDB');
+    }
+  } catch {
+    /* IndexedDB unavailable or blocked */
+  }
 }
 
 class LocalStore implements Store {
@@ -102,20 +119,37 @@ class LocalStore implements Store {
   }
 }
 
-class SupabaseStore implements Store {
+export class SupabaseStore implements Store {
   mode = 'supabase' as const;
 
-  constructor(private db: SupabaseClient) {}
+  constructor(private db: SupabaseClient, private resolveClinicId: () => string | null = getActiveClinicId) {}
+
+  private requireClinicId(): string {
+    const clinicId = this.resolveClinicId();
+    if (!clinicId) {
+      throw new Error('Sign in to your clinic account before accessing cloud records.');
+    }
+    return clinicId;
+  }
 
   async list(collection: string) {
-    const { data, error } = await this.db.from('clinic_records').select('data').eq('collection', collection);
+    const clinicId = this.resolveClinicId();
+    if (!clinicId) return [];
+    const { data, error } = await this.db
+      .from('clinic_records')
+      .select('data')
+      .eq('clinic_id', clinicId)
+      .eq('collection', collection);
     if (error) throw new Error(error.message);
     return newestFirst((data ?? []).map((r) => r.data as Row));
   }
 
   async put(collection: string, id: string, data: Record<string, unknown>) {
+    const clinicId = this.requireClinicId();
     const row = { createdAt: new Date().toISOString(), ...data, id } as Row;
-    const { error } = await this.db.from('clinic_records').upsert({ collection, id, data: row });
+    const { error } = await this.db
+      .from('clinic_records')
+      .upsert({ clinic_id: clinicId, collection, id, data: row }, { onConflict: 'clinic_id,collection,id' });
     if (error) throw new Error(error.message);
     return row;
   }
@@ -131,13 +165,15 @@ class SupabaseStore implements Store {
   }
 
   async remove(collection: string, id: string) {
-    const { error } = await this.db.from('clinic_records').delete().eq('collection', collection).eq('id', id);
+    const clinicId = this.requireClinicId();
+    const { error } = await this.db
+      .from('clinic_records')
+      .delete()
+      .eq('clinic_id', clinicId)
+      .eq('collection', collection)
+      .eq('id', id);
     if (error) throw new Error(error.message);
   }
 }
 
-const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
-const url = env?.VITE_SUPABASE_URL;
-const anonKey = env?.VITE_SUPABASE_ANON_KEY;
-
-export const store: Store = url && anonKey ? new SupabaseStore(createClient(url, anonKey)) : new LocalStore();
+export const store: Store = supabase ? new SupabaseStore(supabase) : new LocalStore();

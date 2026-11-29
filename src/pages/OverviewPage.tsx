@@ -28,6 +28,7 @@ import {
 } from '../lib/lowStockAlerts';
 import type { Row } from '../lib/types';
 import { useAuth } from '../lib/auth';
+import { CLINIC_PROFILE } from '../config/brand';
 
 const sumOf = (rows: Row[], type: string) =>
   rows.filter((r) => r.type === type).reduce((total, r) => total + Number(r.amount || 0), 0);
@@ -45,7 +46,9 @@ export function OverviewPage({ onOpenActivity }: { onOpenActivity?: () => void }
   const appts = apptsCollection.rows;
   const inventory = useCollection('inventory').rows;
   const accounting = useCollection('accounting').rows;
+  const settingsRows = useCollection('settings').rows;
   const activityCollection = useCollection('activity');
+  const clinicSettings = settingsRows.find((r) => r.id === 'clinic');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -120,7 +123,10 @@ export function OverviewPage({ onOpenActivity }: { onOpenActivity?: () => void }
 
   return (
     <div>
-      <PageHeader title={`Welcome, ${user?.displayName ?? 'there'}`} subtitle="Today at a glance: patients, appointments, stock and this month's money." />
+      <PageHeader
+        title={`Welcome, ${user?.displayName ?? 'there'}`}
+        subtitle={`${String(clinicSettings?.name || CLINIC_PROFILE.name)} · ${String(clinicSettings?.field || CLINIC_PROFILE.field)}`}
+      />
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Patients" value={patients.length} hint="Registered in total" />
@@ -274,6 +280,68 @@ export function OverviewPage({ onOpenActivity }: { onOpenActivity?: () => void }
         onRefresh={activityCollection.reload}
         onViewAll={onOpenActivity}
       />
+
+      <Card className="mt-6 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
+          <div>
+            <p className="text-xs uppercase tracking-[0.2em] text-gold">{CLINIC_PROFILE.scopeLabel}</p>
+            <h2 className="mt-1 text-lg font-semibold text-cream">
+              {String(clinicSettings?.name || CLINIC_PROFILE.name)}
+            </h2>
+            <p className="mt-1 text-sm text-muted">
+              {String(clinicSettings?.field || CLINIC_PROFILE.field)} · {String(clinicSettings?.address || CLINIC_PROFILE.location)}
+            </p>
+          </div>
+          <div dir="rtl" className="text-right">
+            <p className="text-base font-medium text-gold">{CLINIC_PROFILE.faithMotto.arabic}</p>
+            <p className="mt-0.5 text-xs text-muted">{CLINIC_PROFILE.faithMotto.pashto}</p>
+          </div>
+        </div>
+
+        <div className="mt-4 grid gap-6 md:grid-cols-3">
+          <div>
+            <p className="text-xs uppercase tracking-wider text-gold">Vision &amp; Mission</p>
+            <p className="mt-2 text-sm leading-relaxed text-cream/85">{CLINIC_PROFILE.vision}</p>
+          </div>
+          <div>
+            <p className="text-xs uppercase tracking-wider text-gold">Scope of Clinical Services</p>
+            <ul className="mt-2 space-y-1.5 text-sm text-cream/85">
+              {CLINIC_PROFILE.clinicalServices.map((service) => (
+                <li key={service} className="flex items-start gap-2">
+                  <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-gold" />
+                  <span>{service}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="space-y-3">
+            <div>
+              <p className="text-xs uppercase tracking-wider text-gold">Contact &amp; Hours</p>
+              <dl className="mt-2 space-y-1 text-sm text-cream/85">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted">Phone</dt>
+                  <dd className="font-mono tabular-nums">{String(clinicSettings?.phone || CLINIC_PROFILE.phone)}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted">Email</dt>
+                  <dd className="truncate">{String(clinicSettings?.email || CLINIC_PROFILE.email)}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted">Website</dt>
+                  <dd className="truncate">{String(clinicSettings?.website || CLINIC_PROFILE.website)}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted">Hours</dt>
+                  <dd>{String(clinicSettings?.hours || CLINIC_PROFILE.hours)}</dd>
+                </div>
+              </dl>
+            </div>
+            <p className="border-t border-line pt-3 text-xs leading-relaxed text-muted">
+              {CLINIC_PROFILE.legalStatement}
+            </p>
+          </div>
+        </div>
+      </Card>
 
       {toast && (
         <div role="status" className="fixed bottom-5 left-5 z-50 flex items-center gap-2 rounded-lg border border-gold/50 bg-forest px-4 py-3 text-sm text-gold shadow-lg">

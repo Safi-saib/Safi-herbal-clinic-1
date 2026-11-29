@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { Check, Copy, KeyRound, Power, RefreshCw, Trash2 } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { ArrowRightLeft, Check, Cloud, Copy, KeyRound, Power, RefreshCw, RotateCcw, Trash2, Wifi, WifiOff } from 'lucide-react';
 import { CollectionPage } from './CollectionPage';
 import { BackupPage } from './BackupPage';
 import { MODULES } from '../modules';
@@ -7,9 +7,26 @@ import { store } from '../lib/store';
 import { useCollection } from '../lib/useCollection';
 import { hashPassword, randomSalt, randomToken } from '../lib/crypto';
 import { useAuth, makeRecoveryCode } from '../lib/auth';
-import { dateOnly } from '../lib/format';
+import { dateOnly, dateTime } from '../lib/format';
+import { logActivity } from '../lib/activity';
+import {
+  CURRENCY_META,
+  DEFAULT_EXCHANGE_RATES,
+  sanitizeExchangeRates,
+  saveExchangeRates,
+  validateExchangeRateInput,
+} from '../lib/currencyRates';
+import {
+  OFFLINE_SYNC_EVENT,
+  forceSync,
+  getPendingSyncCount,
+  loadSyncConfig,
+  setAutoSyncOnOnline,
+  type SyncConfig,
+} from '../lib/offlineSync';
+import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
 import { Badge, Button, Card, EmptyState, PageHeader, inputCls } from '../components/ui';
-import { BRAND } from '../config/brand';
+import { BRAND, type SupportedCurrency } from '../config/brand';
 import type { Role, UserRecord } from '../lib/types';
 
 export function AdminPage({ section }: { section: string }) {
@@ -326,7 +343,7 @@ export function LoginAccessPage({ kind }: { kind: 'demo' | 'staff' }) {
 }
 
 export function AccountPage() {
-  const { user, refreshUser } = useAuth();
+  const { user, authMode, refreshUser } = useAuth();
   const [current, setCurrent] = useState('');
   const [username, setUsername] = useState(user?.username ?? '');
   const [displayName, setDisplayName] = useState(user?.displayName ?? '');
@@ -338,16 +355,40 @@ export function AccountPage() {
 
   if (!user) return null;
 
+  const isCloud = authMode === 'supabase';
+
   const save = async (e: FormEvent) => {
     e.preventDefault();
     setMessage(null);
     const fail = (text: string) => setMessage({ ok: false, text });
-    if (!username.trim()) return fail('Enter a username.');
     if (!displayName.trim()) return fail('Enter your name.');
-    if ((await hashPassword(current, user.salt)) !== user.passwordHash) return fail('Your current password is wrong.');
     const changingPassword = next.length > 0 || confirm.length > 0;
     if (changingPassword && next.length < 8) return fail('The new password needs at least 8 characters.');
     if (changingPassword && next !== confirm) return fail('The new passwords do not match.');
+
+    if (isCloud) {
+      if (!supabase) return fail('Supabase client is not configured.');
+      setBusy(true);
+      try {
+        const { error } = await supabase.auth.updateUser({
+          data: { display_name: displayName.trim() },
+          ...(changingPassword ? { password: next } : {}),
+        });
+        if (error) throw new Error(error.message);
+        await refreshUser();
+        setNext('');
+        setConfirm('');
+        setMessage({ ok: true, text: changingPassword ? 'Cloud account and password updated.' : 'Cloud profile updated.' });
+      } catch (err) {
+        fail(err instanceof Error ? err.message : 'Could not update your cloud account.');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    if (!username.trim()) return fail('Enter a username.');
+    if ((await hashPassword(current, user.salt)) !== user.passwordHash) return fail('Your current password is wrong.');
 
     setBusy(true);
     try {
@@ -396,7 +437,14 @@ export function AccountPage() {
 
   return (
     <div>
-      <PageHeader title="My account" subtitle="Change your username, name or password. Enter your current password to save." />
+      <PageHeader
+        title="My account"
+        subtitle={
+          isCloud
+            ? 'Update your display name or set a new Supabase cloud account password.'
+            : 'Change your username, name or password. Enter your current password to save.'
+        }
+      />
       <div className="grid max-w-3xl gap-6">
         <Card className="p-5">
           <form onSubmit={save} className="grid gap-4">
@@ -405,14 +453,23 @@ export function AccountPage() {
               <input name="displayName" className={inputCls} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
             </label>
             <label className="block">
-              <span className="mb-1 block text-xs uppercase tracking-wider text-muted">Username</span>
-              <input name="username" className={inputCls} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
+              <span className="mb-1 block text-xs uppercase tracking-wider text-muted">{isCloud ? 'Account email' : 'Username'}</span>
+              <input
+                name="username"
+                className={`${inputCls} ${isCloud ? 'opacity-70' : ''}`}
+                value={username}
+                disabled={isCloud}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete={isCloud ? 'email' : 'username'}
+              />
             </label>
             <hr className="border-line" />
-            <label className="block">
-              <span className="mb-1 block text-xs uppercase tracking-wider text-muted">Current password *</span>
-              <input name="current" type="password" className={inputCls} value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
-            </label>
+            {!isCloud && (
+              <label className="block">
+                <span className="mb-1 block text-xs uppercase tracking-wider text-muted">Current password *</span>
+                <input name="current" type="password" className={inputCls} value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
+              </label>
+            )}
             <label className="block">
               <span className="mb-1 block text-xs uppercase tracking-wider text-muted">New password (leave blank to keep it)</span>
               <input name="next" type="password" className={inputCls} value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" />
@@ -424,9 +481,11 @@ export function AccountPage() {
             {message && <p className={`text-sm ${message.ok ? 'text-ok' : 'text-danger'}`}>{message.text}</p>}
             <div className="flex flex-wrap gap-2">
               <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</Button>
-              <Button type="button" variant="ghost" onClick={regenerateCode}>
-                <RefreshCw size={14} /> New recovery code
-              </Button>
+              {!isCloud && (
+                <Button type="button" variant="ghost" onClick={regenerateCode}>
+                  <RefreshCw size={14} /> New recovery code
+                </Button>
+              )}
             </div>
           </form>
         </Card>
@@ -448,23 +507,68 @@ export function AccountPage() {
 
 const CLINIC_FIELDS = [
   { key: 'name', label: 'Clinic name' },
+  { key: 'field', label: 'Practice field' },
   { key: 'address', label: 'Address' },
   { key: 'phone', label: 'Phone' },
   { key: 'email', label: 'Email' },
+  { key: 'website', label: 'Website' },
   { key: 'hours', label: 'Opening hours' },
 ];
 
 export function SettingsPage() {
+  const { user } = useAuth();
   const { rows, loading, reload } = useCollection('settings');
   const saved = rows.find((r) => r.id === 'clinic');
+  const savedRatesRow = rows.find((r) => r.id === 'exchange_rates');
+  const savedRates = sanitizeExchangeRates(savedRatesRow as Record<string, unknown> | undefined);
+
   const [form, setForm] = useState<Record<string, string> | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+
+  const [rateDraft, setRateDraft] = useState<Record<SupportedCurrency, string> | null>(null);
+  const [rateMsg, setRateMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [savingRates, setSavingRates] = useState(false);
+
+  const [syncCfg, setSyncCfg] = useState<SyncConfig>(() => loadSyncConfig());
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const [syncingNow, setSyncingNow] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    const refreshSyncState = () => {
+      setSyncCfg(loadSyncConfig());
+      void getPendingSyncCount()
+        .then(setPendingSyncCount)
+        .catch(() => {});
+    };
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+
+    refreshSyncState();
+    window.addEventListener(OFFLINE_SYNC_EVENT, refreshSyncState);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener(OFFLINE_SYNC_EVENT, refreshSyncState);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
   const current = form ?? Object.fromEntries(CLINIC_FIELDS.map((f) => [f.key, String(saved?.[f.key] ?? '')]));
+  const currentRates: Record<SupportedCurrency, string> = rateDraft ?? {
+    AFN: '1',
+    USD: String(savedRates.USD),
+    PKR: String(savedRates.PKR),
+    IRT: String(savedRates.IRT),
+  };
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
     try {
       await store.put('settings', 'clinic', current);
+      await logActivity(user?.displayName || 'Admin', 'Updated', 'Clinic settings', current.name || 'Clinic profile');
       setMessage('Clinic settings saved.');
       setForm(null);
       await reload();
@@ -473,16 +577,94 @@ export function SettingsPage() {
     }
   };
 
+  const handleSaveRates = async (e: FormEvent) => {
+    e.preventDefault();
+    setRateMsg(null);
+    const check = validateExchangeRateInput(currentRates);
+    if (!check.ok || !check.rates) {
+      setRateMsg({ ok: false, text: check.error || 'Invalid exchange rates.' });
+      return;
+    }
+    setSavingRates(true);
+    try {
+      const persisted = await saveExchangeRates(store, check.rates);
+      await logActivity(
+        user?.displayName || 'Admin',
+        'Updated',
+        'Exchange rates',
+        `1 USD=${persisted.USD} AFN, 1 PKR=${persisted.PKR} AFN, 1 IRT=${persisted.IRT} AFN`,
+      );
+      setRateDraft(null);
+      setRateMsg({ ok: true, text: 'Exchange rates saved. Multi-currency Qarz totals now normalize to AFN using these rates.' });
+      await reload();
+    } catch (err) {
+      setRateMsg({ ok: false, text: err instanceof Error ? err.message : 'Could not save exchange rates.' });
+    } finally {
+      setSavingRates(false);
+    }
+  };
+
+  const handleResetRates = async () => {
+    setRateMsg(null);
+    setSavingRates(true);
+    try {
+      await saveExchangeRates(store, DEFAULT_EXCHANGE_RATES);
+      await logActivity(user?.displayName || 'Admin', 'Reset', 'Exchange rates', 'Restored default AFN conversion rates');
+      setRateDraft(null);
+      setRateMsg({ ok: true, text: 'Exchange rates restored to default values.' });
+      await reload();
+    } finally {
+      setSavingRates(false);
+    }
+  };
+
+  const handleToggleAutoSync = async () => {
+    const nextEnabled = !syncCfg.autoSyncOnOnline;
+    const updated = setAutoSyncOnOnline(nextEnabled);
+    setSyncCfg(updated);
+    setSyncNotice({
+      ok: true,
+      text: nextEnabled
+        ? 'Auto-Sync on Online enabled. Queued offline records will sync automatically when connectivity returns.'
+        : 'Auto-Sync on Online disabled. Offline records will stay queued until you trigger a forced sync.',
+    });
+    await logActivity(
+      user?.displayName || 'Admin',
+      'Updated',
+      'Background sync',
+      `Auto-Sync on Online: ${nextEnabled ? 'Enabled' : 'Disabled'}`,
+    );
+  };
+
+  const handleForceSync = async () => {
+    setSyncNotice(null);
+    setSyncingNow(true);
+    try {
+      const result = await forceSync();
+      setSyncCfg(loadSyncConfig());
+      setPendingSyncCount(result.remaining);
+      const ok = result.skippedReason !== 'error' && result.skippedReason !== 'offline';
+      const summaryText = result.message || 'Forced sync completed.';
+      setSyncNotice({ ok, text: summaryText });
+      await logActivity(user?.displayName || 'Admin', 'Triggered', 'Forced sync', summaryText);
+    } catch (err) {
+      setSyncNotice({ ok: false, text: err instanceof Error ? err.message : 'Forced sync failed.' });
+    } finally {
+      setSyncingNow(false);
+    }
+  };
+
   return (
-    <div>
-      <PageHeader title="Clinic settings" subtitle="These details appear on printed receipts and the clinic profile." />
+    <div className="space-y-6">
+      <PageHeader title="Clinic settings" subtitle="Configure printed receipt details, multi-currency exchange rates, and background sync." />
       <Card className="max-w-2xl p-5">
+        <h2 className="mb-4 text-base font-semibold text-gold">Clinic profile</h2>
         {loading ? (
           <p className="text-muted">Loading…</p>
         ) : (
           <form onSubmit={save} className="grid gap-4 sm:grid-cols-2">
             {CLINIC_FIELDS.map((f) => (
-              <label key={f.key} className={`block ${f.key === 'address' ? 'sm:col-span-2' : ''}`}>
+              <label key={f.key} className={`block ${f.key === 'address' || f.key === 'field' ? 'sm:col-span-2' : ''}`}>
                 <span className="mb-1 block text-xs uppercase tracking-wider text-muted">{f.label}</span>
                 <input className={inputCls} value={current[f.key] ?? ''} onChange={(e) => setForm({ ...current, [f.key]: e.target.value })} />
               </label>
@@ -493,6 +675,140 @@ export function SettingsPage() {
             </div>
           </form>
         )}
+      </Card>
+
+      <Card className="max-w-2xl p-5">
+        <div className="mb-4 flex items-center gap-2">
+          <ArrowRightLeft size={18} className="text-gold" />
+          <div>
+            <h2 className="text-base font-semibold text-gold">Currency exchange rates (normalized to AFN)</h2>
+            <p className="text-xs text-muted">
+              Set the value of 1 unit of each supported currency in AFN. Qarz Ledger summary totals use these rates for unified reporting.
+            </p>
+          </div>
+        </div>
+        {loading ? (
+          <p className="text-muted">Loading…</p>
+        ) : (
+          <form onSubmit={handleSaveRates} className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-3">
+              {(['USD', 'PKR', 'IRT'] as const).map((code) => {
+                const numericVal = Number(currentRates[code]);
+                const units = CURRENCY_META[code].exampleUnits;
+                const preview =
+                  Number.isFinite(numericVal) && numericVal > 0
+                    ? `${units.toLocaleString('en-US')} ${code} = ${(units * numericVal).toLocaleString('en-US', { maximumFractionDigits: 2 })} AFN`
+                    : 'Enter a positive rate';
+                return (
+                  <label key={code} className="block">
+                    <span className="mb-1 block text-xs font-medium text-muted">
+                      1 {code} in AFN · {CURRENCY_META[code].label}
+                    </span>
+                    <input
+                      type="number"
+                      step="any"
+                      min="0.000001"
+                      aria-label={`${code} to AFN exchange rate`}
+                      className={`${inputCls} font-mono tabular-nums`}
+                      value={currentRates[code]}
+                      onChange={(e) => setRateDraft({ ...currentRates, [code]: e.target.value })}
+                    />
+                    <span className="mt-1 block font-mono text-[11px] tabular-nums text-muted">{preview}</span>
+                  </label>
+                );
+              })}
+            </div>
+
+            {rateMsg && (
+              <p role="status" className={`text-sm ${rateMsg.ok ? 'text-ok' : 'text-danger'}`}>
+                {rateMsg.text}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button type="submit" disabled={savingRates}>
+                {savingRates ? 'Saving…' : 'Save exchange rates'}
+              </Button>
+              <Button type="button" variant="ghost" disabled={savingRates} onClick={handleResetRates}>
+                <RotateCcw size={14} /> Reset defaults
+              </Button>
+            </div>
+          </form>
+        )}
+      </Card>
+
+      <Card className="max-w-2xl p-5">
+        <div className="mb-4 flex items-center gap-2">
+          <Cloud size={18} className="text-gold" />
+          <div>
+            <h2 className="text-base font-semibold text-gold">Background sync engine</h2>
+            <p className="text-xs text-muted">
+              Control automatic cloud synchronization for offline IndexedDB records and manually force a sync pass anytime.
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+            <span className={`inline-flex items-center gap-1.5 font-medium ${isOnline ? 'text-ok' : 'text-danger'}`}>
+              {isOnline ? <Wifi size={14} /> : <WifiOff size={14} />}
+              {isOnline ? 'Online' : 'Offline'}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums">
+              Pending queue: <strong className="text-cream">{pendingSyncCount}</strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>{isSupabaseConfigured ? 'Supabase connected' : 'Local browser mode'}</span>
+          </div>
+
+          <div className="flex items-center justify-between gap-4 border-y border-line py-3.5">
+            <div>
+              <p className="text-sm font-medium text-cream">Auto-Sync on Online</p>
+              <p className="mt-0.5 text-xs text-muted">
+                Automatically push queued offline patients, Qarz entries, and medicine records whenever the browser reconnects.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-label="Auto-Sync on Online"
+              aria-checked={syncCfg.autoSyncOnOnline}
+              onClick={() => void handleToggleAutoSync()}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition ${
+                syncCfg.autoSyncOnOnline ? 'border-gold bg-gold/30' : 'border-line bg-ink/80'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-full transition-transform ${
+                  syncCfg.autoSyncOnOnline ? 'translate-x-5.5 bg-gold' : 'translate-x-1 bg-muted'
+                }`}
+              />
+            </button>
+          </div>
+
+          {syncCfg.lastForcedSyncAt && (
+            <p className="font-mono text-xs tabular-nums text-muted">
+              Last forced sync: <span className="text-cream">{dateTime(syncCfg.lastForcedSyncAt)}</span>
+            </p>
+          )}
+
+          {syncNotice && (
+            <p role="status" className={`text-sm ${syncNotice.ok ? 'text-ok' : 'text-danger'}`}>
+              {syncNotice.text}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Button type="button" disabled={syncingNow} onClick={() => void handleForceSync()}>
+              <RefreshCw size={15} className={syncingNow ? 'animate-spin' : ''} />
+              {syncingNow ? 'Syncing…' : 'Force Sync Now'}
+            </Button>
+            <span className="text-xs text-muted">
+              Status: {syncCfg.autoSyncOnOnline ? 'Automatic on reconnect' : 'Manual only'}
+            </span>
+          </div>
+        </div>
       </Card>
     </div>
   );

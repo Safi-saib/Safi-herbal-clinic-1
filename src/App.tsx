@@ -29,7 +29,11 @@ import {
   loadLowStockConfig,
 } from './lib/lowStockAlerts';
 import { MODULES, type ModuleKey } from './modules';
-import { BRAND } from './config/brand';
+import { BRAND, type Language } from './config/brand';
+import PatientRegistration from './components/PatientRegistration';
+import QarzLedger from './components/QarzLedger';
+import InventoryManager from './components/InventoryManager';
+import ThermalReceipt from './components/ThermalReceipt';
 
 interface TokenTarget {
   page: string;
@@ -42,6 +46,7 @@ function renderPage(
   page: string,
   isOwner: boolean,
   patientId: string | null,
+  lang: Language,
   openPatient: (row: Row) => void,
   back: () => void,
   newRecordReq: TokenTarget | null,
@@ -49,6 +54,10 @@ function renderPage(
   openActivity?: () => void,
 ): ReactNode {
   if (page === 'patient' && patientId) return <PatientProfilePage patientId={patientId} back={back} />;
+  if (page === 'offline-registration') return <PatientRegistration lang={lang} />;
+  if (page === 'qarz-ledger') return <QarzLedger lang={lang} />;
+  if (page === 'offline-inventory') return <InventoryManager lang={lang} />;
+  if (page === 'thermal-receipt') return <ThermalReceipt lang={lang} />;
   if (page.startsWith('admin:')) {
     if (!isOwner) return <OverviewPage />;
     const section = page.split(':')[1];
@@ -88,12 +97,18 @@ function renderPage(
 export default function App() {
   const { user, loading, signOut } = useAuth();
   const [page, setPage] = useState('overview');
+  const [lang, setLang] = useState<Language>('en');
   const [patientId, setPatientId] = useState<string | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [lowStockCount, setLowStockCount] = useState(0);
   const [newRecordReq, setNewRecordReq] = useState<TokenTarget | null>(null);
   const [focusSearchReq, setFocusSearchReq] = useState<TokenTarget | null>(null);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
+  }, [lang]);
 
   const navigate = (nextPage: string) => {
     setNewRecordReq(null);
@@ -238,13 +253,15 @@ export default function App() {
   const openActivity = isOwner ? () => navigate('admin:activity') : undefined;
 
   return (
-    <div className="min-h-screen">
+    <div dir={lang === 'en' ? 'ltr' : 'rtl'} className="min-h-screen">
       <TopNav
         page={page}
         go={navigate}
         isOwner={isOwner}
         userName={user.displayName}
         lowStockCount={lowStockCount}
+        lang={lang}
+        onChangeLang={setLang}
         onOpenAssistant={() => setAssistantOpen((open) => !open)}
         onOpenShortcuts={() => setShowShortcuts(true)}
         onSignOut={() => {
@@ -255,11 +272,11 @@ export default function App() {
       />
       <main className="mx-auto max-w-7xl px-4 py-6">
         <div key={`${page}:${patientId ?? ''}`}>
-          {renderPage(page, isOwner, patientId, openPatient, back, newRecordReq, focusSearchReq, openActivity)}
+          {renderPage(page, isOwner, patientId, lang, openPatient, back, newRecordReq, focusSearchReq, openActivity)}
         </div>
       </main>
       <footer className="border-t border-line px-4 py-4 text-center text-xs text-muted">
-        {BRAND.company} · {BRAND.product} ·{' '}
+        {BRAND.company} · Presented by <span className="font-medium text-gold">SYSTECH</span> (SAFI SYSTEMS) ·{' '}
         <button type="button" onClick={() => setShowShortcuts(true)} className="text-muted underline-offset-2 hover:text-gold hover:underline">
           Press ? for keyboard shortcuts
         </button>

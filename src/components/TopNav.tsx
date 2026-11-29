@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Keyboard, LogOut, MessageSquareText } from 'lucide-react';
-import { BRAND } from '../config/brand';
+import { ChevronDown, Globe, Keyboard, LogOut, MessageSquareText } from 'lucide-react';
+import { BRAND, type Language } from '../config/brand';
 
 interface NavItem {
   page: string;
@@ -22,6 +22,7 @@ export const NAV: NavGroup[] = [
     label: 'Reception',
     items: [
       { page: 'patients', label: 'Patients' },
+      { page: 'offline-registration', label: 'Patient Registration' },
       { page: 'appointments', label: 'Appointments' },
     ],
   },
@@ -32,9 +33,18 @@ export const NAV: NavGroup[] = [
     items: [
       { page: 'dispensing', label: 'Dispensing' },
       { page: 'inventory', label: 'Inventory' },
+      { page: 'offline-inventory', label: 'Medicine Inventory' },
+      { page: 'thermal-receipt', label: 'Thermal Receipt' },
     ],
   },
-  { id: 'finance', label: 'Finance', items: [{ page: 'accounting', label: 'Income & expenses' }] },
+  {
+    id: 'finance',
+    label: 'Finance',
+    items: [
+      { page: 'accounting', label: 'Income & expenses' },
+      { page: 'qarz-ledger', label: 'Qarz Ledger' },
+    ],
+  },
   {
     id: 'admin',
     label: 'Admin',
@@ -57,10 +67,18 @@ interface TopNavProps {
   isOwner: boolean;
   userName: string;
   lowStockCount?: number;
+  lang: Language;
+  onChangeLang: (lang: Language) => void;
   onSignOut: () => void;
   onOpenShortcuts?: () => void;
   onOpenAssistant?: () => void;
 }
+
+const LANG_OPTIONS: Array<{ code: Language; label: string }> = [
+  { code: 'en', label: 'EN' },
+  { code: 'ps', label: 'پښتو' },
+  { code: 'fa', label: 'دری' },
+];
 
 export function TopNav({
   page,
@@ -68,6 +86,8 @@ export function TopNav({
   isOwner,
   userName,
   lowStockCount = 0,
+  lang,
+  onChangeLang,
   onSignOut,
   onOpenShortcuts,
   onOpenAssistant,
@@ -154,8 +174,28 @@ export function TopNav({
           })}
         </nav>
 
-        <div className="ml-auto flex shrink-0 items-center gap-3">
-          <span className="hidden text-right text-xs md:block">
+        <div className="ms-auto flex shrink-0 items-center gap-2.5">
+          <div
+            role="group"
+            aria-label="Language"
+            className="inline-flex items-center rounded-md border border-line bg-forest/70 p-0.5"
+          >
+            <Globe size={13} className="mx-1.5 hidden text-muted sm:block" />
+            {LANG_OPTIONS.map((opt) => (
+              <button
+                key={opt.code}
+                type="button"
+                onClick={() => onChangeLang(opt.code)}
+                aria-pressed={lang === opt.code}
+                className={`whitespace-nowrap rounded px-2 py-1 text-xs font-medium transition ${
+                  lang === opt.code ? 'bg-gold/20 text-gold' : 'text-muted hover:text-cream'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <span className="hidden text-end text-xs md:block">
             <span className="block text-cream">{userName}</span>
             <span className="block text-muted">{isOwner ? 'Owner' : 'Demo / staff'}</span>
           </span>

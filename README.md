@@ -1,30 +1,22 @@
-# Systech Clinic Management System
+# Safi Natural Care Clinic — Clinic Management System
 
-A clinic management system with patients, appointments, consultations, dispensing,
-inventory, a simple income and expense ledger, staff and clinic settings.
+Presented by **SYSTECH · SAFI SYSTEMS**.
 
-## Run it
+An offline-first, trilingual (English / پښتو / دری) clinic & pharmacy management platform featuring patient records, appointments, consultations, dispensing, inventory with low-stock and expiry alerts, multi-currency Qarz (credit) ledger, 80mm thermal receipts, accounting, automated backups, and role-based audit logging.
 
-    npm install
-    npm run dev        # http://localhost:5173
-    npm run build      # type-check and production build
+## Run locally
 
-The first visit asks you to create the owner account. Owners can create demo logins
-under Admin → Demo logins. Each demo login has a username, a password and an
-expiry date you choose.
+```bash
+npm install
+npm run dev        # http://localhost:3000
+npm run build      # type-check and production build
+```
 
-## Storage
+## Storage & Authentication
 
-- **Local mode (default):** data stays in each browser. Good for trying the system.
-- **Supabase mode:** copy `.env.example` to `.env`, add your project URL and anon key,
-  then run `supabase/schema.sql` in the Supabase SQL editor.
+- **Local browser mode (default when `.env` is empty):** Data is stored in the browser (`localStorage` + IndexedDB). First visit prompts the owner to create the admin account and save a one-time recovery code.
+- **Supabase + Vercel production mode:** Copy `.env.example` to `.env` (or add the variables in Vercel Project Settings), run `supabase/schema.sql` in the Supabase SQL Editor, and sign up as the clinic owner. Full step-by-step instructions are in [`DEPLOYMENT.md`](./DEPLOYMENT.md).
 
-## Security before real use
+## Clinic & Brand Configuration
 
-Passwords are hashed with PBKDF2 in the browser, and the demo SQL policy is open to
-the anon key. This is fine for demonstrations, but do not store real patient
-(health) data until login and access rules are enforced on the server.
-
-## Brand
-
-Change the company, product name and tagline in `src/config/brand.ts`.
+Clinic details, Kabul location, clinical scope, Faith & Healing verse, and legal statement live in `src/config/brand.ts` and are editable inside **Admin → Clinic settings**.

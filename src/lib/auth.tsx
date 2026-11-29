@@ -1,7 +1,16 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { clearLocalData, store } from './store';
+import { clearLocalData, setActiveClinicId, store } from './store';
+import { isSupabaseConfigured, supabase } from './supabaseClient';
 import { hashPassword, randomSalt, randomToken } from './crypto';
 import { seedSampleData } from './seed';
+import {
+  buildClinicBootstrapRpcParams,
+  buildCloudUserRecord,
+  formatSupabaseAuthError,
+  validateCloudCredentials,
+  type CloudAuthUserLike,
+  type SupabaseMemberRow,
+} from './supabaseAuthHelpers';
 import type { UserRecord } from './types';
 
 interface SetupResult {
@@ -9,12 +18,20 @@ interface SetupResult {
   recoveryCode: string;
 }
 
+export interface CloudSignupResult {
+  requiresEmailConfirmation: boolean;
+}
+
 interface AuthContextValue {
   user: UserRecord | null;
+  authMode: 'local' | 'supabase';
+  clinicId: string | null;
   ownerExists: boolean;
   loading: boolean;
   signIn: (username: string, password: string) => Promise<void>;
   setupOwner: (name: string, username: string, password: string) => Promise<SetupResult>;
+  signUpCloudOwner: (name: string, email: string, password: string) => Promise<CloudSignupResult>;
+  sendCloudPasswordReset: (email: string) => Promise<void>;
   enterAfterSetup: (row: UserRecord) => void;
   resetWithRecoveryCode: (username: string, code: string, newPassword: string) => Promise<void>;
   signOut: () => void;
@@ -23,7 +40,7 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-const SESSION_KEY = 'systech2:session';
+const SESSION_KEY = 'systech3:session';
 let memorySession: string | null = null;
 
 // Browsers can block sessionStorage inside embedded frames; keep a memory copy too.
@@ -63,37 +80,157 @@ async function loadUsers(): Promise<UserRecord[]> {
 }
 
 function accessProblem(u: UserRecord): string | null {
-  if (!u.active) return 'This account has been disabled. Contact your Systech representative.';
+  if (!u.active) return 'This account has been disabled. Contact your clinic administrator.';
   if (u.expiresAt && new Date(u.expiresAt).getTime() < Date.now()) {
-    return 'This demo access has expired. Contact your Systech representative.';
+    return 'This demo access has expired. Contact your clinic administrator.';
   }
   return null;
 }
 
+async function resolveOrCreateSupabaseClinic(authUser: CloudAuthUserLike): Promise<{
+  clinicId: string;
+  userRecord: UserRecord;
+}> {
+  if (!supabase) throw new Error('Supabase client is not configured.');
+
+  const { data: memberships, error: memberErr } = await supabase
+    .from('clinic_members')
+    .select('clinic_id, role, active')
+    .eq('user_id', authUser.id)
+    .eq('active', true)
+    .limit(1);
+
+  if (memberErr) {
+    throw new Error(memberErr.message);
+  }
+
+  let member = (memberships?.[0] ?? null) as SupabaseMemberRow | null;
+
+  if (!member) {
+    const { data: createdClinicId, error: rpcErr } = await supabase.rpc(
+      'create_clinic_with_owner',
+      buildClinicBootstrapRpcParams(),
+    );
+    if (rpcErr || !createdClinicId) {
+      throw new Error(
+        rpcErr?.message ||
+          'Could not initialize clinic workspace. Confirm supabase/schema.sql has been run in your Supabase SQL Editor.',
+      );
+    }
+    member = {
+      clinic_id: String(createdClinicId),
+      role: 'owner',
+      active: true,
+    };
+  }
+
+  setActiveClinicId(member.clinic_id);
+  await seedSampleData();
+
+  return {
+    clinicId: member.clinic_id,
+    userRecord: buildCloudUserRecord(authUser, member),
+  };
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const authMode: 'local' | 'supabase' = isSupabaseConfigured && supabase ? 'supabase' : 'local';
   const [user, setUser] = useState<UserRecord | null>(null);
-  const [ownerExists, setOwnerExists] = useState(false);
+  const [clinicId, setClinicId] = useState<string | null>(null);
+  const [ownerExists, setOwnerExists] = useState(authMode === 'supabase');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let alive = true;
+
+    if (authMode === 'supabase' && supabase) {
+      const hydrateCloudSession = async (authUser: CloudAuthUserLike | null) => {
+        if (!authUser) {
+          setActiveClinicId(null);
+          if (alive) {
+            setClinicId(null);
+            setUser(null);
+          }
+          return;
+        }
+        try {
+          const resolved = await resolveOrCreateSupabaseClinic(authUser);
+          if (alive) {
+            setClinicId(resolved.clinicId);
+            setUser(resolved.userRecord);
+          }
+        } catch {
+          setActiveClinicId(null);
+          if (alive) {
+            setClinicId(null);
+            setUser(null);
+          }
+        }
+      };
+
+      void supabase.auth
+        .getSession()
+        .then(async ({ data }) => {
+          await hydrateCloudSession(data.session?.user ?? null);
+        })
+        .catch(() => {
+          setActiveClinicId(null);
+        })
+        .finally(() => {
+          if (alive) setLoading(false);
+        });
+
+      const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+        void hydrateCloudSession(session?.user ?? null);
+      });
+
+      return () => {
+        alive = false;
+        listener.subscription.unsubscribe();
+      };
+    }
+
+    // Local browser mode
     (async () => {
       try {
         await seedSampleData();
         const users = await loadUsers();
-        setOwnerExists(users.some((u) => u.role === 'owner'));
+        if (alive) setOwnerExists(users.some((u) => u.role === 'owner'));
         const sid = loadSession();
         const found = sid ? users.find((u) => u.id === sid) : undefined;
-        if (found && !accessProblem(found)) setUser(found);
-        else clearSession();
+        if (found && !accessProblem(found)) {
+          if (alive) setUser(found);
+        } else {
+          clearSession();
+        }
       } catch {
         // If storage is unavailable the login page still shows, with its own error on sign-in.
       } finally {
-        setLoading(false);
+        if (alive) setLoading(false);
       }
     })();
-  }, []);
+
+    return () => {
+      alive = false;
+    };
+  }, [authMode]);
 
   const signIn = async (username: string, password: string) => {
+    if (authMode === 'supabase' && supabase) {
+      validateCloudCredentials(username, password, false);
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: username.trim(),
+        password,
+      });
+      if (error || !data.user) {
+        throw new Error(formatSupabaseAuthError(error?.message || 'Could not sign in.'));
+      }
+      const resolved = await resolveOrCreateSupabaseClinic(data.user);
+      setClinicId(resolved.clinicId);
+      setUser(resolved.userRecord);
+      return;
+    }
+
     const users = await loadUsers();
     const u = users.find((x) => x.username.toLowerCase() === username.trim().toLowerCase());
     if (!u) throw new Error('Wrong username or password.');
@@ -102,6 +239,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (problem) throw new Error(problem);
     saveSession(u.id);
     setUser(u);
+  };
+
+  const signUpCloudOwner = async (name: string, email: string, password: string): Promise<CloudSignupResult> => {
+    if (!supabase) throw new Error('Supabase is not configured.');
+    if (!name.trim()) throw new Error('Enter your name.');
+    validateCloudCredentials(email, password, true);
+
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim(),
+      password,
+      options: {
+        data: { display_name: name.trim() },
+        emailRedirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+      },
+    });
+    if (error) {
+      throw new Error(formatSupabaseAuthError(error.message));
+    }
+
+    if (data.session && data.user) {
+      const resolved = await resolveOrCreateSupabaseClinic(data.user);
+      setClinicId(resolved.clinicId);
+      setUser(resolved.userRecord);
+      return { requiresEmailConfirmation: false };
+    }
+
+    return { requiresEmailConfirmation: true };
+  };
+
+  const sendCloudPasswordReset = async (email: string) => {
+    if (!supabase) throw new Error('Supabase is not configured.');
+    const trimmed = email.trim();
+    if (!trimmed || !trimmed.includes('@')) throw new Error('Enter your account email address.');
+    const { error } = await supabase.auth.resetPasswordForEmail(trimmed, {
+      redirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+    });
+    if (error) throw new Error(formatSupabaseAuthError(error.message));
   };
 
   const setupOwner = async (name: string, username: string, password: string): Promise<SetupResult> => {
@@ -147,19 +321,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const refreshUser = async () => {
+    if (authMode === 'supabase' && supabase) {
+      const { data } = await supabase.auth.getUser();
+      if (data.user) {
+        const resolved = await resolveOrCreateSupabaseClinic(data.user);
+        setClinicId(resolved.clinicId);
+        setUser(resolved.userRecord);
+      }
+      return;
+    }
     const users = await loadUsers();
     setUser((prev) => (prev ? users.find((u) => u.id === prev.id) ?? prev : prev));
   };
 
   const signOut = () => {
     clearSession();
+    setActiveClinicId(null);
+    setClinicId(null);
     setUser(null);
+    if (authMode === 'supabase' && supabase) {
+      void supabase.auth.signOut();
+    }
   };
 
   const resetLocalDevice = async () => {
     clearSession();
     clearLocalData();
+    setActiveClinicId(null);
+    setClinicId(null);
     setUser(null);
+    if (authMode === 'supabase' && supabase) {
+      await supabase.auth.signOut();
+      return;
+    }
     await seedSampleData();
     const users = await loadUsers();
     setOwnerExists(users.some((u) => u.role === 'owner'));
@@ -169,10 +363,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
+        authMode,
+        clinicId,
         ownerExists,
         loading,
         signIn,
         setupOwner,
+        signUpCloudOwner,
+        sendCloudPasswordReset,
         enterAfterSetup,
         resetWithRecoveryCode,
         signOut,
