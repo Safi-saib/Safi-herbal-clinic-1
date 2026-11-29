@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import { useAuth } from './lib/auth';
 import type { Row } from './lib/types';
 import { TopNav } from './components/TopNav';
@@ -287,6 +288,7 @@ export default function App() {
         onOpenChange={setAssistantOpen}
         context={{ currentPage: page, userRole: user.role, storageMode: store.mode }}
       />
+      <Analytics />
     </div>
   );
 }
